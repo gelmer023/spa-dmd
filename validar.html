@@ -6,6 +6,22 @@
   <title>Validar Entrada — Spa para Mamá</title>
   <link rel="stylesheet" href="css/style.css"/>
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+  <!-- Usamos html5-qrcode que es mucho más confiable en móviles -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    #reader { width: 100% !important; border-radius: 16px; overflow: hidden; }
+    #reader video { border-radius: 16px; }
+    #reader img { display: none; }
+    /* Ocultar botones feos del lib */
+    #reader__dashboard_section_swaplink { display:none !important; }
+    #reader__status_span { font-family:'DM Sans',sans-serif; font-size:12px; color:#999; }
+    #reader__camera_selection { 
+      width:100%; padding:8px; border-radius:8px; 
+      border:1.5px solid #f0d0e0; font-family:'DM Sans',sans-serif;
+      margin-bottom:8px; color:#6b2060;
+    }
+    #reader__dashboard { padding: 8px 0 0; }
+  </style>
 </head>
 <body>
   <div class="petal petal-1"></div>
@@ -17,29 +33,21 @@
     </div>
 
     <!-- SCANNER -->
-    <div class="card" id="scannerCard" style="text-align:center;">
-      <div class="scanner-frame">
-        <video id="video" playsinline autoplay muted></video>
-        <div class="scanner-overlay">
-          <div class="scanner-corner tl"></div>
-          <div class="scanner-corner tr"></div>
-          <div class="scanner-corner bl"></div>
-          <div class="scanner-corner br"></div>
-          <div class="scanner-line"></div>
-        </div>
+    <div class="card" id="scannerCard">
+      <div id="reader"></div>
+      <div style="margin-top:12px;text-align:center;">
+        <button class="btn btn-outline btn-sm" onclick="ingresarManual()">⌨️ Ingresar código manual</button>
       </div>
-      <p style="font-size:13px;color:#777;margin:10px 0 14px;">Apunta al código QR de la boleta</p>
-      <button class="btn btn-outline btn-sm" onclick="ingresarManual()">⌨️ Ingresar código manual</button>
     </div>
 
     <!-- MANUAL -->
     <div class="card hidden" id="manualCard">
       <div class="form-group">
         <label class="form-label">Código de la boleta</label>
-        <input type="text" id="codigoManual" class="form-input" placeholder="Pega o escribe el ID" style="text-transform:uppercase;font-family:monospace;"/>
+        <input type="text" id="codigoManual" class="form-input" placeholder="Pega o escribe el ID" style="text-transform:uppercase;font-family:monospace;letter-spacing:1px;"/>
       </div>
       <div style="display:flex;gap:10px;">
-        <button class="btn btn-primary btn-full" onclick="validarManual()">Validar</button>
+        <button class="btn btn-primary btn-full" onclick="validarManual()">✅ Validar</button>
         <button class="btn btn-outline" onclick="volverScanner()">Cancelar</button>
       </div>
     </div>
@@ -63,9 +71,9 @@
       <h2 class="result-estado usada">Ya ingresó antes</h2>
       <div class="result-info-box">
         <div class="result-field"><span class="rf-label">Nombre</span><span class="rf-value" id="uNombre"></span></div>
-        <div class="result-field"><span class="rf-label">Hora de ingreso</span><span class="rf-value" id="uHora"></span></div>
+        <div class="result-field"><span class="rf-label">Ingresó a las</span><span class="rf-value" id="uHora"></span></div>
       </div>
-      <p style="font-size:13px;color:#e65100;margin-bottom:16px;">Esta boleta ya fue usada. El QR no es válido.</p>
+      <p style="font-size:13px;color:#e65100;margin-bottom:16px;text-align:center;">Esta boleta ya fue usada. El QR no es válido.</p>
       <button class="btn btn-outline btn-full" onclick="resetScanner()">📷 Escanear otra</button>
     </div>
 
@@ -73,56 +81,64 @@
     <div class="result-box hidden" id="resInvalido">
       <div class="result-big-icon">❌</div>
       <h2 class="result-estado invalido">Código inválido</h2>
-      <p style="font-size:14px;color:#777;margin-bottom:16px;">Este QR no corresponde a ninguna invitada registrada.</p>
+      <p style="font-size:14px;color:#777;margin-bottom:16px;text-align:center;">Este QR no corresponde a ninguna invitada registrada.</p>
       <button class="btn btn-outline btn-full" onclick="resetScanner()">📷 Intentar de nuevo</button>
     </div>
   </div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
   <script type="module">
     import { validarQR } from './js/firebase-config.js';
 
-    let scanning = false;
-    let stream = null;
-    let raf = null;
+    let html5QrCode = null;
+    let procesando = false;
 
-    async function iniciarScanner() {
-      const video = document.getElementById('video');
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        video.srcObject = stream;
-        scanning = true;
-        raf = requestAnimationFrame(scanFrame);
-      } catch {
-        document.querySelector('#scannerCard p').textContent = '⚠️ No se pudo acceder a la cámara. Usa el modo manual.';
+    function iniciarScanner() {
+      procesando = false;
+      html5QrCode = new Html5Qrcode("reader");
+
+      const config = {
+        fps: 10,
+        qrbox: { width: 250, height: 250 },
+        aspectRatio: 1.0,
+        supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA]
+      };
+
+      html5QrCode.start(
+        { facingMode: "environment" }, // cámara trasera
+        config,
+        onScanSuccess,
+        onScanError
+      ).catch(err => {
+        // Si falla cámara trasera, intentar con cualquier cámara
+        html5QrCode.start(
+          { facingMode: "user" },
+          config,
+          onScanSuccess,
+          onScanError
+        ).catch(() => {
+          document.getElementById('reader').innerHTML =
+            '<p style="text-align:center;padding:20px;color:#999;font-size:13px;">⚠️ No se pudo acceder a la cámara.<br/>Usa el modo manual.</p>';
+        });
+      });
+    }
+
+    async function onScanSuccess(decodedText) {
+      if (procesando) return;
+      procesando = true;
+
+      // Parar el escáner
+      if (html5QrCode) {
+        await html5QrCode.stop().catch(() => {});
+        html5QrCode = null;
       }
-    }
 
-    function scanFrame() {
-      if (!scanning) return;
-      const video = document.getElementById('video');
-      if (video.readyState === video.HAVE_ENOUGH_DATA) {
-        const c = document.createElement('canvas');
-        c.width = video.videoWidth; c.height = video.videoHeight;
-        c.getContext('2d').drawImage(video, 0, 0);
-        const img = c.getContext('2d').getImageData(0, 0, c.width, c.height);
-        const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-        if (code?.data) { scanning = false; procesarCodigo(code.data); return; }
-      }
-      raf = requestAnimationFrame(scanFrame);
-    }
-
-    function detenerScanner() {
-      scanning = false;
-      if (raf) cancelAnimationFrame(raf);
-      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-    }
-
-    async function procesarCodigo(codigo) {
-      detenerScanner();
       hideAll();
 
-      const resultado = await validarQR(codigo.trim());
+      // Pequeño beep visual
+      document.body.style.background = '#e8f5e9';
+      setTimeout(() => document.body.style.background = '', 300);
+
+      const resultado = await validarQR(decodedText.trim());
 
       if (resultado.ok) {
         const inv = resultado.invitada;
@@ -140,25 +156,38 @@
       }
     }
 
-    function hideAll() {
-      ['scannerCard','manualCard','resValido','resUsada','resInvalido'].forEach(id =>
-        document.getElementById(id).classList.add('hidden'));
+    function onScanError(error) {
+      // Silencioso — errores de frames son normales
     }
 
-    window.resetScanner = function() {
+    function hideAll() {
+      ['scannerCard','manualCard','resValido','resUsada','resInvalido']
+        .forEach(id => document.getElementById(id).classList.add('hidden'));
+    }
+
+    window.resetScanner = async function() {
+      if (html5QrCode) {
+        await html5QrCode.stop().catch(() => {});
+        html5QrCode = null;
+      }
       hideAll();
+      document.getElementById('reader').innerHTML = '';
       document.getElementById('scannerCard').classList.remove('hidden');
       iniciarScanner();
     };
 
-    window.ingresarManual = function() {
-      detenerScanner();
+    window.ingresarManual = async function() {
+      if (html5QrCode) {
+        await html5QrCode.stop().catch(() => {});
+        html5QrCode = null;
+      }
       document.getElementById('scannerCard').classList.add('hidden');
       document.getElementById('manualCard').classList.remove('hidden');
     };
 
     window.volverScanner = function() {
       document.getElementById('manualCard').classList.add('hidden');
+      document.getElementById('reader').innerHTML = '';
       document.getElementById('scannerCard').classList.remove('hidden');
       iniciarScanner();
     };
@@ -166,11 +195,11 @@
     window.validarManual = function() {
       const cod = document.getElementById('codigoManual').value.trim();
       if (!cod) return;
-      procesarCodigo(cod);
+      onScanSuccess(cod);
     };
 
+    // Iniciar al cargar
     window.addEventListener('load', iniciarScanner);
-    window.addEventListener('beforeunload', detenerScanner);
   </script>
 </body>
 </html>
