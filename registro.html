@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Registrar Invitada</title>
+  <link rel="stylesheet" href="css/style.css"/>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+</head>
+<body>
+  <div class="petal petal-1"></div>
+  <div class="petal petal-2"></div>
+
+  <div class="page-container">
+    <div class="page-header">
+      <a href="index.html" class="back-link">← Inicio</a>
+      <h1 class="page-title">Registrar <em>Invitada</em></h1>
+      <p class="page-sub">Spa para Mamá · 24 de Mayo 2026</p>
+    </div>
+
+    <!-- FORMULARIO -->
+    <div class="card" id="formCard">
+      <div class="form-group">
+        <label class="form-label">Nombre completo</label>
+        <input type="text" id="nombre" class="form-input" placeholder="Ej: María González" autocomplete="off"/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Teléfono / WhatsApp</label>
+        <input type="tel" id="telefono" class="form-input" placeholder="Ej: 311 000 0000" autocomplete="off"/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">¿Quién es?</label>
+        <div class="radio-group">
+          <label class="radio-option" id="opt-grupo">
+            <input type="radio" name="tipo" value="grupo"/>
+            <span class="radio-box"><span class="radio-icon">💜</span>Mamá del grupo</span>
+          </label>
+          <label class="radio-option" id="opt-integrante">
+            <input type="radio" name="tipo" value="integrante"/>
+            <span class="radio-box"><span class="radio-icon">🌸</span>Mamá de integrante</span>
+          </label>
+        </div>
+      </div>
+      <button class="btn btn-primary btn-full" id="btnRegistrar" onclick="registrar()">
+        <span class="btn-icon">✨</span> Registrar y generar boleta
+      </button>
+    </div>
+
+    <!-- RESULTADO -->
+    <div class="card hidden" id="resultCard" style="text-align:center;">
+      <div style="font-size:48px;margin-bottom:8px;">✅</div>
+      <h2 style="font-family:'Playfair Display',serif;font-size:24px;color:#6b2060;margin-bottom:4px;">¡Registrada!</h2>
+      <p id="resultNombre" style="font-size:18px;font-weight:700;margin-bottom:4px;"></p>
+      <p id="resultCode" style="font-size:11px;color:#999;font-family:monospace;margin-bottom:16px;"></p>
+      <div class="qr-preview-wrap"><div id="qrPreview"></div></div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <button class="btn btn-primary" id="btnDescargar" onclick="descargarBoletaActual()">
+          <span class="btn-icon">⬇️</span> Descargar boleta para WhatsApp
+        </button>
+        <button class="btn btn-outline" onclick="nuevaRegistro()">
+          <span class="btn-icon">➕</span> Registrar otra invitada
+        </button>
+        <a href="lista.html" class="btn btn-secondary">
+          <span class="btn-icon">👥</span> Ver lista completa
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module">
+    import { crearInvitada } from './js/firebase-config.js';
+    import { generarQRDataURL, descargarBoleta, loadH2C } from './js/qr.js';
+
+    // Cargar html2canvas en segundo plano
+    loadH2C();
+
+    let invitadaActual = null;
+
+    document.querySelectorAll('input[name="tipo"]').forEach(r => {
+      r.addEventListener('change', () => {
+        document.querySelectorAll('.radio-option').forEach(o => o.classList.remove('selected'));
+        r.closest('.radio-option').classList.add('selected');
+      });
+    });
+
+    window.registrar = async function() {
+      const nombre = document.getElementById('nombre').value.trim();
+      const telefono = document.getElementById('telefono').value.trim();
+      const tipoEl = document.querySelector('input[name="tipo"]:checked');
+      if (!nombre) { showToast('Ingresa el nombre', 'error'); return; }
+      if (!telefono) { showToast('Ingresa el teléfono', 'error'); return; }
+      if (!tipoEl) { showToast('Selecciona el tipo', 'error'); return; }
+
+      const btn = document.getElementById('btnRegistrar');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Guardando...';
+
+      try {
+        invitadaActual = await crearInvitada({ nombre, telefono, tipo: tipoEl.value });
+        document.getElementById('resultNombre').textContent = invitadaActual.nombre;
+        document.getElementById('resultCode').textContent = 'ID: ' + invitadaActual.id;
+
+        const qrSrc = await generarQRDataURL(invitadaActual.id);
+        document.getElementById('qrPreview').innerHTML = `<img src="${qrSrc}" class="qr-img-preview"/>`;
+
+        document.getElementById('formCard').classList.add('hidden');
+        document.getElementById('resultCard').classList.remove('hidden');
+      } catch(e) {
+        showToast('Error al guardar. Revisa tu conexión.', 'error');
+        btn.disabled = false;
+        btn.innerHTML = '<span class="btn-icon">✨</span> Registrar y generar boleta';
+      }
+    };
+
+    window.descargarBoletaActual = async function() {
+      const btn = document.getElementById('btnDescargar');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Preparando imagen...';
+      await descargarBoleta(invitadaActual);
+      btn.disabled = false;
+      btn.innerHTML = '<span class="btn-icon">⬇️</span> Descargar boleta para WhatsApp';
+      showToast('¡Boleta descargada! 🌸', 'success');
+    };
+
+    window.nuevaRegistro = function() {
+      invitadaActual = null;
+      document.getElementById('nombre').value = '';
+      document.getElementById('telefono').value = '';
+      document.querySelectorAll('input[name="tipo"]').forEach(r => r.checked = false);
+      document.querySelectorAll('.radio-option').forEach(o => o.classList.remove('selected'));
+      document.getElementById('resultCard').classList.add('hidden');
+      document.getElementById('formCard').classList.remove('hidden');
+      const btn = document.getElementById('btnRegistrar');
+      btn.disabled = false;
+      btn.innerHTML = '<span class="btn-icon">✨</span> Registrar y generar boleta';
+    };
+
+    function showToast(msg, type='') {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = 'toast show ' + type;
+      setTimeout(() => t.className = 'toast', 3000);
+    }
+    window.showToast = showToast;
+  </script>
+</body>
+</html>

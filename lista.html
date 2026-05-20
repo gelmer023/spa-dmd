@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Lista de Invitadas</title>
+  <link rel="stylesheet" href="css/style.css"/>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+</head>
+<body>
+  <div class="petal petal-1"></div>
+  <div class="page-container">
+    <div class="page-header">
+      <a href="index.html" class="back-link">← Inicio</a>
+      <h1 class="page-title">Lista de <em>Invitadas</em></h1>
+      <p class="page-sub" id="subtitulo">Cargando...</p>
+    </div>
+
+    <!-- Buscador y filtros -->
+    <div class="card" style="padding:16px;">
+      <input type="text" id="buscar" class="form-input" placeholder="🔍 Buscar por nombre o teléfono..." oninput="filtrar()"/>
+      <div class="filter-bar" style="margin-top:10px;margin-bottom:0;">
+        <button class="filter-btn active" onclick="setFiltro('todas',this)">Todas</button>
+        <button class="filter-btn" onclick="setFiltro('grupo',this)">💜 Del grupo</button>
+        <button class="filter-btn" onclick="setFiltro('integrante',this)">🌸 De integrante</button>
+        <button class="filter-btn" onclick="setFiltro('asistio',this)">✅ Asistieron</button>
+        <button class="filter-btn" onclick="setFiltro('no',this)">⬜ No asistieron</button>
+      </div>
+    </div>
+
+    <!-- Lista -->
+    <div id="listaContainer"></div>
+
+    <a href="registro.html" class="btn btn-primary btn-full" style="margin-top:8px;">
+      <span class="btn-icon">➕</span> Registrar nueva invitada
+    </a>
+  </div>
+
+  <!-- Modal Editar -->
+  <div class="modal-overlay hidden" id="modalEditar">
+    <div class="modal-box">
+      <h3 class="modal-title">✏️ Editar invitada</h3>
+      <input type="hidden" id="editId"/>
+      <div class="form-group">
+        <label class="form-label">Nombre completo</label>
+        <input type="text" id="editNombre" class="form-input"/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Teléfono</label>
+        <input type="tel" id="editTelefono" class="form-input"/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">¿Quién es?</label>
+        <select id="editTipo" class="form-input">
+          <option value="grupo">💜 Mamá del grupo</option>
+          <option value="integrante">🌸 Mamá de integrante</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-primary btn-full" onclick="guardarEdicion()">Guardar cambios</button>
+        <button class="btn btn-outline" onclick="cerrarModal('modalEditar')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Eliminar -->
+  <div class="modal-overlay hidden" id="modalEliminar">
+    <div class="modal-box" style="text-align:center;">
+      <div style="font-size:48px;margin-bottom:12px;">🗑️</div>
+      <h3 class="modal-title">¿Eliminar invitada?</h3>
+      <p id="eliminarNombre" style="font-size:16px;color:#555;margin-bottom:4px;"></p>
+      <p style="font-size:13px;color:#999;">Esta acción no se puede deshacer.</p>
+      <input type="hidden" id="eliminarId"/>
+      <div class="modal-actions">
+        <button class="btn btn-danger btn-full" onclick="confirmarEliminar()">Sí, eliminar</button>
+        <button class="btn btn-outline btn-full" onclick="cerrarModal('modalEliminar')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal QR -->
+  <div class="modal-overlay hidden" id="modalQR">
+    <div class="modal-box" style="text-align:center;">
+      <h3 class="modal-title" id="qrModalTitulo">Código QR</h3>
+      <div class="qr-preview-wrap"><div id="qrModalImg"></div></div>
+      <p id="qrModalEstado" style="font-size:13px;margin-bottom:14px;"></p>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <button class="btn btn-primary" id="btnDescargaModal" onclick="descargarDesdeModal()">⬇️ Descargar boleta</button>
+        <button class="btn btn-outline" id="btnRegenerar" onclick="regenerarDesdeModal()">🔄 Regenerar QR nuevo</button>
+        <button class="btn btn-outline" onclick="cerrarModal('modalQR')">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module">
+    import { escucharInvitadas, actualizarInvitada, eliminarInvitada, regenerarQR } from './js/firebase-config.js';
+    import { generarQRDataURL, descargarBoleta, loadH2C } from './js/qr.js';
+
+    loadH2C();
+
+    let todas = [];
+    let filtroActual = 'todas';
+    let invitadaModal = null;
+
+    // Escuchar cambios en tiempo real
+    escucharInvitadas((lista) => {
+      todas = lista.sort((a,b) => new Date(b.fechaRegistro) - new Date(a.fechaRegistro));
+      document.getElementById('subtitulo').textContent = `${todas.length} invitada${todas.length !== 1 ? 's' : ''} registrada${todas.length !== 1 ? 's' : ''}`;
+      filtrar();
+    });
+
+    function getListaFiltrada() {
+      const q = document.getElementById('buscar').value.toLowerCase();
+      return todas.filter(inv => {
+        const matchBusq = inv.nombre.toLowerCase().includes(q) || inv.telefono.includes(q);
+        let matchFiltro = true;
+        if (filtroActual === 'grupo') matchFiltro = inv.tipo === 'grupo';
+        if (filtroActual === 'integrante') matchFiltro = inv.tipo === 'integrante';
+        if (filtroActual === 'asistio') matchFiltro = inv.asistio;
+        if (filtroActual === 'no') matchFiltro = !inv.asistio;
+        return matchBusq && matchFiltro;
+      });
+    }
+
+    window.filtrar = function() {
+      const lista = getListaFiltrada();
+      const cont = document.getElementById('listaContainer');
+      if (lista.length === 0) {
+        cont.innerHTML = `<div class="empty-state"><div class="empty-icon">🌸</div><p>No hay invitadas aquí todavía</p></div>`;
+        return;
+      }
+      cont.innerHTML = lista.map(inv => {
+        const tipoLabel = inv.tipo === 'grupo' ? '💜 Del grupo' : '🌸 De integrante';
+        const estadoQR = inv.qrActivo ? '🟢 QR activo' : '🔴 QR usado';
+        return `
+        <div class="inv-row ${inv.asistio ? 'asistio' : 'no-asistio'}">
+          <div class="inv-status">${inv.asistio ? '✅' : '⬜'}</div>
+          <div class="inv-data">
+            <div class="inv-nombre">${inv.nombre}</div>
+            <div class="inv-meta">${inv.telefono} · ${tipoLabel} · ${estadoQR}${inv.asistio ? ' · Entró ' + inv.horaIngreso : ''}</div>
+          </div>
+          <div class="inv-actions">
+            <button class="btn btn-outline btn-sm" onclick='verQR(${JSON.stringify(inv)})' title="Ver QR">📱</button>
+            <button class="btn btn-outline btn-sm" onclick='abrirEditar(${JSON.stringify(inv)})' title="Editar">✏️</button>
+            <button class="btn btn-danger btn-sm" onclick='abrirEliminar("${inv.id}","${inv.nombre}")' title="Eliminar">🗑️</button>
+          </div>
+        </div>`;
+      }).join('');
+    };
+
+    window.setFiltro = function(f, btn) {
+      filtroActual = f;
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      filtrar();
+    };
+
+    // ── EDITAR ──
+    window.abrirEditar = function(inv) {
+      document.getElementById('editId').value = inv.id;
+      document.getElementById('editNombre').value = inv.nombre;
+      document.getElementById('editTelefono').value = inv.telefono;
+      document.getElementById('editTipo').value = inv.tipo;
+      document.getElementById('modalEditar').classList.remove('hidden');
+    };
+
+    window.guardarEdicion = async function() {
+      const id = document.getElementById('editId').value;
+      const nombre = document.getElementById('editNombre').value.trim();
+      const telefono = document.getElementById('editTelefono').value.trim();
+      const tipo = document.getElementById('editTipo').value;
+      if (!nombre || !telefono) { showToast('Completa todos los campos', 'error'); return; }
+      await actualizarInvitada(id, { nombre, telefono, tipo });
+      cerrarModal('modalEditar');
+      showToast('✅ Guardado correctamente', 'success');
+    };
+
+    // ── ELIMINAR ──
+    window.abrirEliminar = function(id, nombre) {
+      document.getElementById('eliminarId').value = id;
+      document.getElementById('eliminarNombre').textContent = nombre;
+      document.getElementById('modalEliminar').classList.remove('hidden');
+    };
+
+    window.confirmarEliminar = async function() {
+      const id = document.getElementById('eliminarId').value;
+      await eliminarInvitada(id);
+      cerrarModal('modalEliminar');
+      showToast('🗑️ Invitada eliminada', '');
+    };
+
+    // ── QR ──
+    window.verQR = async function(inv) {
+      invitadaModal = inv;
+      document.getElementById('qrModalTitulo').textContent = '📱 ' + inv.nombre;
+      document.getElementById('qrModalEstado').textContent = inv.qrActivo ? '🟢 QR activo — válido para entrar' : '🔴 QR ya fue usado · genera uno nuevo si la necesitas';
+      document.getElementById('qrModalImg').innerHTML = '<div class="spinner" style="border-color:#f0aac8;border-top-color:#6b2060;width:40px;height:40px;margin:20px auto;"></div>';
+      document.getElementById('modalQR').classList.remove('hidden');
+      const qrSrc = await generarQRDataURL(inv.id);
+      document.getElementById('qrModalImg').innerHTML = `<img src="${qrSrc}" class="qr-img-preview"/>`;
+    };
+
+    window.descargarDesdeModal = async function() {
+      if (!invitadaModal) return;
+      const btn = document.getElementById('btnDescargaModal');
+      btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Preparando...';
+      await descargarBoleta(invitadaModal);
+      btn.disabled = false; btn.innerHTML = '⬇️ Descargar boleta';
+      showToast('¡Boleta descargada! 🌸', 'success');
+    };
+
+    window.regenerarDesdeModal = async function() {
+      if (!invitadaModal) return;
+      const btn = document.getElementById('btnRegenerar');
+      btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Regenerando...';
+      await regenerarQR(invitadaModal.id);
+      cerrarModal('modalQR');
+      showToast('🔄 QR regenerado — ya está activo de nuevo', 'success');
+      btn.disabled = false; btn.innerHTML = '🔄 Regenerar QR nuevo';
+    };
+
+    window.cerrarModal = function(id) {
+      document.getElementById(id).classList.add('hidden');
+    };
+
+    function showToast(msg, type='') {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.className = 'toast show ' + type;
+      setTimeout(() => t.className = 'toast', 3000);
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Reporte — Spa para Mamá</title>
+  <link rel="stylesheet" href="css/style.css"/>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+</head>
+<body>
+  <div class="petal petal-1"></div>
+  <div class="page-container">
+    <div class="page-header">
+      <a href="index.html" class="back-link">← Inicio</a>
+      <h1 class="page-title">Reporte del <em>Evento</em></h1>
+      <p class="page-sub">Spa para Mamá · 24 de Mayo 2026</p>
+    </div>
+
+    <!-- Stats -->
+    <div class="stats-grid">
+      <div class="stat-card stat-total">
+        <div class="stat-num" id="sTotal">—</div>
+        <div class="stat-label">Registradas</div>
+      </div>
+      <div class="stat-card stat-asist">
+        <div class="stat-num" id="sAsist">—</div>
+        <div class="stat-label">Asistieron</div>
+      </div>
+      <div class="stat-card stat-no">
+        <div class="stat-num" id="sNo">—</div>
+        <div class="stat-label">No asistieron</div>
+      </div>
+    </div>
+
+    <!-- Por tipo -->
+    <div class="tipo-grid">
+      <div class="tipo-card">
+        <div class="tipo-icon">💜</div>
+        <div class="tipo-info">
+          <div class="tipo-label">Mamás del grupo</div>
+          <div class="tipo-nums"><span id="tGT">0</span> registradas / <span id="tGA">0</span> asistieron</div>
+        </div>
+      </div>
+      <div class="tipo-card">
+        <div class="tipo-icon">🌸</div>
+        <div class="tipo-info">
+          <div class="tipo-label">Mamás de integrantes</div>
+          <div class="tipo-nums"><span id="tIT">0</span> registradas / <span id="tIA">0</span> asistieron</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Barra de progreso -->
+    <div class="card" style="margin-bottom:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-size:13px;font-weight:600;color:#6b2060;">Porcentaje de asistencia</span>
+        <span id="porcPct" style="font-size:20px;font-weight:700;color:#6b2060;">—</span>
+      </div>
+      <div style="background:#f0d0e0;border-radius:20px;height:12px;overflow:hidden;">
+        <div id="barraProgreso" style="height:100%;background:linear-gradient(90deg,#e91e8c,#6b2060);border-radius:20px;width:0%;transition:width 1s ease;"></div>
+      </div>
+    </div>
+
+    <!-- Lista -->
+    <div class="card">
+      <div class="list-header">
+        <h3 class="list-title">Lista completa</h3>
+        <button class="btn btn-outline btn-sm" onclick="exportarCSV()">⬇️ CSV</button>
+      </div>
+      <div class="filter-bar">
+        <button class="filter-btn active" onclick="setFiltro('todas',this)">Todas</button>
+        <button class="filter-btn" onclick="setFiltro('asistio',this)">✅ Asistieron</button>
+        <button class="filter-btn" onclick="setFiltro('no',this)">❌ No asistieron</button>
+      </div>
+      <div id="listaReporte"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { escucharInvitadas } from './js/firebase-config.js';
+
+    let todas = [];
+    let filtroActual = 'todas';
+
+    escucharInvitadas((lista) => {
+      todas = lista.sort((a,b) => new Date(b.fechaRegistro) - new Date(a.fechaRegistro));
+      actualizarStats();
+      renderLista();
+    });
+
+    function actualizarStats() {
+      const total = todas.length;
+      const asist = todas.filter(i => i.asistio).length;
+      const no = total - asist;
+      const tG = todas.filter(i => i.tipo === 'grupo').length;
+      const tGA = todas.filter(i => i.tipo === 'grupo' && i.asistio).length;
+      const tI = todas.filter(i => i.tipo === 'integrante').length;
+      const tIA = todas.filter(i => i.tipo === 'integrante' && i.asistio).length;
+      const pct = total > 0 ? Math.round((asist / total) * 100) : 0;
+
+      document.getElementById('sTotal').textContent = total;
+      document.getElementById('sAsist').textContent = asist;
+      document.getElementById('sNo').textContent = no;
+      document.getElementById('tGT').textContent = tG;
+      document.getElementById('tGA').textContent = tGA;
+      document.getElementById('tIT').textContent = tI;
+      document.getElementById('tIA').textContent = tIA;
+      document.getElementById('porcPct').textContent = pct + '%';
+      setTimeout(() => { document.getElementById('barraProgreso').style.width = pct + '%'; }, 100);
+    }
+
+    function renderLista() {
+      const lista = todas.filter(inv => {
+        if (filtroActual === 'asistio') return inv.asistio;
+        if (filtroActual === 'no') return !inv.asistio;
+        return true;
+      });
+
+      const cont = document.getElementById('listaReporte');
+      if (lista.length === 0) {
+        cont.innerHTML = '<div class="empty-state"><div class="empty-icon">🌸</div><p>Sin registros en esta categoría</p></div>';
+        return;
+      }
+      cont.innerHTML = lista.map(inv => `
+        <div class="inv-row ${inv.asistio ? 'asistio' : 'no-asistio'}">
+          <div class="inv-status">${inv.asistio ? '✅' : '⬜'}</div>
+          <div class="inv-data">
+            <div class="inv-nombre">${inv.nombre}</div>
+            <div class="inv-meta">
+              ${inv.telefono} · ${inv.tipo === 'grupo' ? '💜 Del grupo' : '🌸 De integrante'}
+              ${inv.asistio ? `· Entró ${inv.horaIngreso}` : '· No asistió'}
+            </div>
+          </div>
+        </div>`).join('');
+    }
+
+    window.setFiltro = function(f, btn) {
+      filtroActual = f;
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderLista();
+    };
+
+    window.exportarCSV = function() {
+      const headers = ['Nombre','Teléfono','Tipo','Registrada','Asistió','Hora Ingreso'];
+      const rows = todas.map(i => [
+        i.nombre, i.telefono,
+        i.tipo === 'grupo' ? 'Mamá del grupo' : 'Mamá de integrante',
+        new Date(i.fechaRegistro).toLocaleString('es-CO'),
+        i.asistio ? 'Sí' : 'No',
+        i.horaIngreso || '-'
+      ]);
+      const csv = [headers, ...rows].map(r => r.map(v => `"${v}"`).join(',')).join('\n');
+      const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'reporte_spa_mama_dmd.csv'; a.click();
+      URL.revokeObjectURL(url);
+    };
+  </script>
+</body>
+</html>
